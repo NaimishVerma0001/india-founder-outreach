@@ -1,122 +1,176 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useCallback, useEffect, useState } from 'react';
+import { FileUser, Users, Send } from 'lucide-react';
+import { api, getSavedSession, clearSession } from './api/client';
+import BackgroundForm from './components/BackgroundForm';
+import MatchList from './components/MatchList';
+import FounderDrawer from './components/FounderDrawer';
+import EmailModal from './components/EmailModal';
+import OutreachTracker from './components/OutreachTracker';
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+  const [activeTab, setActiveTab] = useState('background');
+  const [profile, setProfile] = useState(null);
+  const [founders, setFounders] = useState([]);
+  const [logs, setLogs] = useState([]);
+  const [loadingFounders, setLoadingFounders] = useState(false);
+
+  const [selectedFounder, setSelectedFounder] = useState(null);
+  const [emailModalState, setEmailModalState] = useState({
+    founder: null,
+    existingDraft: null,
+  });
+
+  const loadFounders = useCallback(async (userId) => {
+    setLoadingFounders(true);
+    try {
+      const { data } = await api.get('/founders', {
+        params: userId ? { userId } : {},
+      });
+      setFounders(data.founders || []);
+    } catch (err) {
+      console.error('Failed to load founders:', err);
+    } finally {
+      setLoadingFounders(false);
+    }
+  }, []);
+
+  const loadLogs = useCallback(async (userId) => {
+    if (!userId) return;
+    try {
+      const { data } = await api.get('/outreach', { params: { userId } });
+      setLogs(data.logs || []);
+    } catch (err) {
+      console.error('Failed to load outreach logs:', err);
+    }
+  }, []);
+
+  const handleOutreachUpdated = useCallback(() => {
+    if (profile?.id) {
+      loadLogs(profile.id);
+    }
+  }, [loadLogs, profile?.id]);
+
+  // Restore saved session on reload
+  useEffect(() => {
+    const { profileId, sessionToken } = getSavedSession();
+    if (!profileId || !sessionToken) return;
+
+    api
+      .get(`/profile/${profileId}`)
+      .then(({ data }) => {
+        setProfile(data.profile);
+        loadFounders(data.profile.id);
+        loadLogs(data.profile.id);
+      })
+      .catch(() => {
+        clearSession();
+      });
+  }, [loadFounders, loadLogs]);
+
+  function handleProfileSaved(savedProfile) {
+    setProfile(savedProfile);
+    loadFounders(savedProfile.id);
+    loadLogs(savedProfile.id);
+    setActiveTab('matches');
+  }
+
+  function handleMxUpdated(founderId, mxVerified) {
+    setFounders((prev) =>
+      prev.map((f) => (f.id === founderId ? { ...f, mx_verified: mxVerified } : f))
+    );
+    setSelectedFounder((prev) =>
+      prev && prev.id === founderId ? { ...prev, mx_verified: mxVerified } : prev
+    );
+  }
+
+  function handleOpenDraftFromTracker(log) {
+    const matchedFounder = founders.find((f) => f.id === log.founder_id) || {
+      id: log.founder_id,
+      name: log.founder_name,
+      company: log.founder_company,
+    };
+    setEmailModalState({ founder: matchedFounder, existingDraft: log });
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <div>
+      <header className="navbar">
+        <div className="navbar-inner">
+          <div className="brand">
+            <div className="brand-badge">IN</div>
+            <span>FounderReach India</span>
+          </div>
 
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
+          <nav className="nav-tabs">
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'background' ? 'active' : ''}`}
+              onClick={() => setActiveTab('background')}
+            >
+              <FileUser size={16} /> 1. Background
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'matches' ? 'active' : ''}`}
+              disabled={!profile}
+              onClick={() => setActiveTab('matches')}
+            >
+              <Users size={16} /> 2. Find Founders
+              {founders.length > 0 && <span className="nav-count">{founders.length}</span>}
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'tracker' ? 'active' : ''}`}
+              disabled={!profile}
+              onClick={() => setActiveTab('tracker')}
+            >
+              <Send size={16} /> 3. Outreach Tracker
+              {logs.length > 0 && <span className="nav-count">{logs.length}</span>}
+            </button>
+          </nav>
         </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+      </header>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+      <main className="container">
+        {activeTab === 'background' && (
+          <BackgroundForm profile={profile} onProfileSaved={handleProfileSaved} />
+        )}
+
+        {activeTab === 'matches' && (
+          <MatchList
+            founders={founders}
+            loading={loadingFounders}
+            onViewProfile={(f) => setSelectedFounder(f)}
+            onDraftEmail={(f) => setEmailModalState({ founder: f, existingDraft: null })}
+          />
+        )}
+
+        {activeTab === 'tracker' && (
+          <OutreachTracker
+            logs={logs}
+            onRefresh={handleOutreachUpdated}
+            onOpenDraft={handleOpenDraftFromTracker}
+          />
+        )}
+      </main>
+
+      <FounderDrawer
+        founder={selectedFounder}
+        onClose={() => setSelectedFounder(null)}
+        onDraftEmail={(f) => setEmailModalState({ founder: f, existingDraft: null })}
+        onMxUpdated={handleMxUpdated}
+      />
+
+      {emailModalState.founder && profile && (
+        <EmailModal
+          userId={profile.id}
+          userEmail={profile.email}
+          founder={emailModalState.founder}
+          existingDraft={emailModalState.existingDraft}
+          onClose={() => setEmailModalState({ founder: null, existingDraft: null })}
+          onOutreachUpdated={handleOutreachUpdated}
+        />
+      )}
+    </div>
+  );
 }
-
-export default App
